@@ -54,6 +54,45 @@ asyncio.run(main())
 500 requests go out as roughly 50 batched dispatches, paced under both the
 request and token limits, with failures retried and routed around.
 
+### Python chat presets
+
+Install `aiollm-gateway[http]` and pass a key to the provider you want to use.
+Only providers you put in the gateway can receive a prompt, including on failover.
+
+```python
+import os
+from llm_gateway import LLMGateway, LLMRequest, freeai_provider
+
+
+async def ask(prompt):
+    provider = freeai_provider(os.environ["FREEAI_API_KEY"])
+    async with provider.client, LLMGateway([provider]) as gateway:
+        return await gateway.submit(LLMRequest(prompt))
+```
+
+- `freeai_provider` accepts the [FreeAI Auto modes](https://www.freeai.com/docs)
+  `auto/chat:free` (default), `auto/coding:free` and `auto/reasoning:free`. The
+  underlying model may vary. Some [upstream providers](https://www.freeai.com/privacy)
+  may train on prompts. Keep sensitive data out of requests.
+- For paid calls, use `cheaper_inference_provider(os.environ["CHEAPER_INFERENCE_API_KEY"],
+  model=..., max_context_tokens=..., cost_per_1k_input=..., cost_per_1k_output=...)`.
+  Supply the selected chat model's context window and current prices in dollars
+  per **thousand** tokens (divide per-million prices by 1,000). The factory
+  requests [model lock](https://www.cheaperinference.com/api-reference).
+
+Both are Python-only presets. Set the model on the provider and leave
+`LLMRequest.model` unset to keep the model and rates together. Set `rpm_limit`
+and `tpm_limit` to match your account. Both support plain text chat and use
+individual calls for batches. When a reply omits a usage count, the gateway
+retains its estimate for that count (prompt length estimate or `max_tokens`).
+These costs are estimates and can differ from your bill.
+
+If you use a preset more than once in one gateway, give each model a unique
+`name` (for example, `name="small"` and `name="large"`). The gateway looks up
+rates by provider name when recording costs. For independent model sweeps
+over identical prompts, use separate `RunStore` files. The cache key uses
+request fields and excludes the provider name.
+
 ## Command line
 
 No Python required. `llm-gateway run` reads a file of prompts and writes one
