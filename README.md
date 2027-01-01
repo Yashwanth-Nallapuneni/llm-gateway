@@ -87,6 +87,12 @@ individual calls for batches. When a reply omits a usage count, the gateway
 retains its estimate for that count (prompt length estimate or `max_tokens`).
 These costs are estimates and can differ from your bill.
 
+If you use a preset more than once in one gateway, give each model a unique
+`name` (for example, `name="small"` and `name="large"`). The gateway looks up
+rates by provider name when recording costs. For independent model sweeps
+over identical prompts, use separate `RunStore` files. The cache key uses
+request fields and excludes the provider name.
+
 ## Command line
 
 No Python required. `llm-gateway run` reads a file of prompts and writes one

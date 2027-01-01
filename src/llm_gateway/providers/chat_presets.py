@@ -12,6 +12,8 @@ from .http import OpenAICompatibleClient
 if TYPE_CHECKING:
     import httpx
 
+_CHEAPER_INFERENCE_URL = "https://api.cheaperinference.com/v1"
+
 
 class _ChatClient(OpenAICompatibleClient):
     def extra_body_params(self, request: LLMRequest) -> dict[str, Any]:
@@ -51,17 +53,21 @@ def _provider(
     timeout: float = 60.0,
     **kwargs: Any,
 ) -> Provider:
+    name = name.strip()
+    if not name:
+        raise ValueError("provider name must not be blank")
     if not api_key.strip():
         raise ValueError(f"{name} requires an API key")
     if not model.strip() or capabilities.max_context_tokens < 1:
         raise ValueError("set a model and a positive context window")
+    headers = {"x-ci-model-lock": "1"} if url == _CHEAPER_INFERENCE_URL else None
     client = _ChatClient(
         base_url=url,
         api_key=api_key.strip(),
         model=model.strip(),
         provider_name=name,
         timeout=timeout,
-        default_headers={"x-ci-model-lock": "1"} if name == "cheaper-inference" else None,
+        default_headers=headers,
     )
     provider = Provider(name, client, capabilities, **kwargs)
     client.on_headers = provider.limiter.sync_from_headers
@@ -75,6 +81,7 @@ def cheaper_inference_provider(
     max_context_tokens: int,
     cost_per_1k_input: float,
     cost_per_1k_output: float,
+    name: str = "cheaper-inference",
     **kwargs: Any,
 ) -> Provider:
     """Pin a Cheaper Inference chat model and supply its current per-1K prices."""
@@ -82,8 +89,8 @@ def cheaper_inference_provider(
         if not isfinite(cost) or cost <= 0:
             raise ValueError("set positive, finite input and output costs per 1K tokens")
     return _provider(
-        "cheaper-inference",
-        "https://api.cheaperinference.com/v1",
+        name,
+        _CHEAPER_INFERENCE_URL,
         api_key,
         model,
         ProviderCapabilities(
@@ -96,13 +103,13 @@ def cheaper_inference_provider(
 
 
 def freeai_provider(
-    api_key: str, *, model: str = "auto/chat:free", **kwargs: Any
+    api_key: str, *, model: str = "auto/chat:free", name: str = "freeai", **kwargs: Any
 ) -> Provider:
     """Build a FreeAI provider for one of the free Auto modes."""
     if model not in {"auto/chat:free", "auto/coding:free", "auto/reasoning:free"}:
         raise ValueError("choose a FreeAI Auto model")
     return _provider(
-        "freeai",
+        name,
         "https://www.freeai.com/api/v1",
         api_key,
         model,

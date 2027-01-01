@@ -1,6 +1,8 @@
 """Exercise the public provider factories with a real HTTP client and fake wire."""
 
 import json
+import sqlite3
+from contextlib import aclosing, closing
 from functools import partial
 
 import httpx
@@ -49,6 +51,7 @@ async def test_presets_use_separate_credentials_and_only_send_on_submit(monkeypa
     mock_http(monkeypatch, respond)
     ci = paid()
     free = gateway.freeai_provider("free-key")
+    assert (ci.name, free.name) == ("cheaper-inference", "freeai")
     assert not seen
     assert ci.estimated_cost(1000, 1000) == pytest.approx(0.03)
     assert free.estimated_cost(1000, 1000) == 0
@@ -80,7 +83,62 @@ async def test_presets_use_separate_credentials_and_only_send_on_submit(monkeypa
         assert not provider.supports_batching
 
 
+async def test_named_models_store_their_own_rates(monkeypatch, tmp_path):
+    models = []
+
+    def respond(request):
+        assert request.headers["x-ci-model-lock"] == "1"
+        models.append(json.loads(request.content)["model"])
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "answer"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    mock_http(monkeypatch, respond)
+    small = paid(name=" small ", max_context_tokens=32)
+    large = paid(
+        name="large", model="gpt-4.1", cost_per_1k_input=0.1, cost_per_1k_output=0.2
+    )
+    path = tmp_path / "run.db"
+    async with (
+        small.client,
+        large.client,
+        aclosing(gateway.RunStore(path)) as store,
+        gateway.LLMGateway([small, large], store=store) as app,
+    ):
+        short = await app.submit(gateway.LLMRequest("short", max_tokens=5))
+        # Only the larger model can fit this completion.
+        long = await app.submit(gateway.LLMRequest("long", max_tokens=128))
+
+    assert models == ["gpt-4.1-mini", "gpt-4.1"]
+    assert short.provider == small.name == "small"
+    assert long.provider == large.name == "large"
+    with closing(sqlite3.connect(path)) as db:
+        costs = dict(db.execute("SELECT provider, cost FROM requests"))
+    assert costs == pytest.approx({"small": 0.0002, "large": 0.002})
+
+
+async def test_model_lock_stays_off_for_renamed_freeai(monkeypatch):
+    def respond(request):
+        assert request.url.host == "www.freeai.com"
+        assert "x-ci-model-lock" not in request.headers
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    mock_http(monkeypatch, respond)
+    provider = gateway.freeai_provider("key", name="cheaper-inference")
+    async with provider.client:
+        reply = await provider.complete(gateway.LLMRequest("hello"))
+    assert reply.provider == provider.name == "cheaper-inference"
+
+
 def test_presets_fail_before_creating_a_client_for_invalid_inputs():
+    with pytest.raises(ValueError, match="name"):
+        paid(name=" ")
+    with pytest.raises(ValueError, match="name"):
+        gateway.freeai_provider("key", name="")
     with pytest.raises(ValueError, match="key"):
         gateway.freeai_provider("   ")
     with pytest.raises(ValueError, match="key"):
