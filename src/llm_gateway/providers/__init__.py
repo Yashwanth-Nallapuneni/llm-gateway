@@ -10,18 +10,22 @@ __all__ = [
     "OpenAICompatibleClient",
     "OpenRouterClient",
     "Provider",
+    "cheaper_inference_provider",
+    "freeai_provider",
     "groq_provider",
     "openrouter_provider",
     "parse_retry_after",
 ]
 
-# The HTTP-backed provider layer (http.py, groq.py, openrouter.py) imports
+# The HTTP-backed provider layer imports
 # httpx, which is only installed when the optional `[http]` extra is present.
 # Importing those names lazily via module __getattr__ (PEP 562) means
 # `import llm_gateway.providers` keeps working without httpx installed, and
 # only `from llm_gateway.providers import groq_provider` (or similar) trips
 # the friendly ImportError raised inside http.py.
 _LAZY_ATTRS = {
+    "cheaper_inference_provider": ("chat_presets", "cheaper_inference_provider"),
+    "freeai_provider": ("chat_presets", "freeai_provider"),
     "OpenAICompatibleClient": ("http", "OpenAICompatibleClient"),
     "parse_retry_after": ("http", "parse_retry_after"),
     "GroqClient": ("groq", "GroqClient"),

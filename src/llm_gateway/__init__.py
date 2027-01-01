@@ -1,6 +1,6 @@
 """llm-gateway: rate-limited, batching, failover-capable LLM client layer."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .batching import Batcher
 from .breaker import CircuitBreaker
@@ -27,6 +27,12 @@ from .types import (
     RateLimitError,
     RequestTimeout,
 )
+
+if TYPE_CHECKING:
+    # __getattr__ keeps httpx optional at runtime but hides the factory signatures.
+    from .providers.chat_presets import cheaper_inference_provider, freeai_provider
+    from .providers.groq import groq_provider
+    from .providers.openrouter import openrouter_provider
 
 __version__ = "0.2.0"
 
@@ -62,6 +68,8 @@ __all__ = [
     "RunStore",
     "TokenBucket",
     "TokenBudgetExceeded",
+    "cheaper_inference_provider",
+    "freeai_provider",
     "groq_provider",
     "idempotency_key",
     "openrouter_provider",
@@ -73,6 +81,8 @@ __all__ = [
 # `import llm_gateway` working with httpx absent; only touching one of these
 # names actually imports httpx and can raise the friendly install error.
 _LAZY_ATTRS = {
+    "cheaper_inference_provider",
+    "freeai_provider",
     "OpenAICompatibleClient",
     "parse_retry_after",
     "GroqClient",
